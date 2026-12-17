@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: push-autosub-2026-12-17T23:22 -->
+<!-- build: push-nodup-2026-12-17T23:25 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f766e">
@@ -1030,7 +1030,10 @@ async function pushStatus(){
     out.textContent = 'مش قادر أعرف حالة الإشعارات: ' + (e && e.message ? e.message : e);
   }
 }
+let pushBusy = false;
 async function enablePush(){
+  if(pushBusy) return;
+  pushBusy = true;
   const out = document.getElementById('push-out');
   const say = (t, bad) => { if(out){ out.innerHTML = (bad? '<span style="color:#b91c1c;font-weight:700">' : '<span style="color:#0f766e;font-weight:700">') + esc(t) + '</span>'; } };
   try{
@@ -1041,12 +1044,15 @@ async function enablePush(){
     reg = await navigator.serviceWorker.ready;
     const perm = Notification.permission === 'granted' ? 'granted' : await Notification.requestPermission();
     if(perm !== 'granted') throw new Error('الإشعارات مرفوضة من إعدادات المتصفح — لازم تسمح بيها للموقع');
-    const sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey: b64ToU8(VAPID_PUBLIC)});
+    let sub = await reg.pushManager.getSubscription();
+    if(!sub){ sub = await reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey: b64ToU8(VAPID_PUBLIC)}); }
     const j = sub.toJSON();
     await RPC('تسجيل_اشتراك_دفع', {p_endpoint:j.endpoint, p_p256dh:j.keys.p256dh, p_auth_key:j.keys.auth, p_browser:(navigator.userAgent||'').slice(0,120)});
     say('تم تشغيل الإشعارات ✓');
+    pushBusy = false;
     await pushStatus();
   }catch(e){
+    pushBusy = false;
     const nm = (e && e.name) ? e.name : 'Error';
     const msg = (e && e.message) ? e.message : String(e);
     say('الإشعارات مش مفعّلة: ' + nm + ' — ' + msg, true);
