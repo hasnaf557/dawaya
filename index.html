@@ -16,8 +16,10 @@
 }
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);
-  font-family:"Segoe UI","Noto Kufi Arabic",Tahoma,Arial,sans-serif;font-size:18px;line-height:1.65}
-body{padding-bottom:env(safe-area-inset-bottom)}
+  font-family:"Segoe UI","Noto Kufi Arabic",Tahoma,Arial,sans-serif;font-size:18px;line-height:1.65;
+  -webkit-text-size-adjust:100%}
+html{scroll-padding-bottom:110px}
+body{padding-bottom:calc(96px + env(safe-area-inset-bottom))}
 button,input,select,textarea{font-family:inherit;font-size:18px}
 button{cursor:pointer;border:0;border-radius:14px;padding:14px 18px;min-height:48px;background:var(--soft);color:var(--ink)}
 button:disabled{opacity:.55}
