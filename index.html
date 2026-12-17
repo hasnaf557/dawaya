@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: due-now-and-missed-screen 2026-12-17T22:14 -->
+<!-- build: 12h-time-picker 2026-12-17T22:24 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f766e">
@@ -125,6 +125,17 @@ const LS = {
 };
 function toast(msg, ms=2600){ const d=document.createElement('div'); d.className='toast'; d.textContent=msg; document.body.appendChild(d); setTimeout(()=>d.remove(), ms); }
 function fmtTime(iso){ try{ return new Date(iso).toLocaleTimeString('ar-EG',{hour:'2-digit',minute:'2-digit',timeZone:TZ}); }catch(e){ return '' } }
+function to12(hhmm){
+  if(!hhmm) return '';
+  const p = String(hhmm).split(':'); const h = Number(p[0]), m = Number(p[1]||0);
+  if(isNaN(h)) return String(hhmm);
+  return `${(h%12)||12}:${String(m).padStart(2,'0')} ${h<12?'ص':'م'}`;
+}
+function to24(h12, min, ap){
+  let h = Number(h12) % 12;
+  if(ap === 'م') h += 12;
+  return String(h).padStart(2,'0') + ':' + String(min).padStart(2,'0');
+}
 function fmtDate(iso){ try{ return new Date(iso).toLocaleDateString('ar-EG',{weekday:'long',day:'numeric',month:'long',timeZone:TZ}); }catch(e){ return '' } }
 function todayCairo(){ const p = new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()); return p; }
 const STATUS_WORD = {'قادمة':'قادمة','مستحقة':'مستحقة (الميعاد جه)','تم':'تم','متأخرة':'متأخرة','مؤجلة':'مؤجلة','فايتة':'فايتة'};
@@ -438,7 +449,7 @@ function viewMeds(){
       <div class="row between">
         <div>
           <div class="med-name" style="font-weight:800;font-size:20px">${esc(m['اسم_الدوا'])}</div>
-          <div class="small">${esc(String(m['كمية_الجرعة']))} ${esc(m['نوع_الجرعة'])} — ${(m['مواعيد_الجرعات']||[]).join(' ، ')}</div>
+          <div class="small">${esc(String(m['كمية_الجرعة']))} ${esc(m['نوع_الجرعة'])} — ${(m['مواعيد_الجرعات']||[]).map(to12).join(' ، ')}</div>
           <div class="small">${m['نمط_التكرار']==='أيام_محددة'?'أيام محددة':'كل يوم'} • ${stopped?'موقوف — مش هيوصلك تنبيه منه':'شغال'}</div>
           ${m['حالة_الموافقة']==='بانتظار_موافقة_المريض'?`<div class="warn">دوا مضاف من فرد العيلة ومستني موافقتك.<div style="margin-top:8px"><button class="primary" onclick="approveMed('${m['المعرف']}')">أوافق</button></div></div>`:''}
         </div>
@@ -798,6 +809,7 @@ function addMed(){
     <label>عدد المرات في اليوم</label>
     <div class="chips" id="m-times-count"><button class="chip on" data-v="1">1</button><button class="chip" data-v="2">2</button><button class="chip" data-v="3">3</button><button class="chip" data-v="4">4</button></div>
     <div id="m-times"></div>
+    <div class="small" style="margin:-2px 0 10px">اختار الساعة والدقيقة وبعدها ص (صباحًا) أو م (مساءً) — ده اللي بيتحفظ بالظبط.</div>
     <label>التكرار</label>
     <div class="chips" id="m-repeat"><button class="chip on" data-v="كل_يوم">كل يوم</button><button class="chip" data-v="أيام_محددة">أيام محددة</button></div>
     <div id="m-days" class="hidden"><label>الأيام</label><div class="chips" id="m-days-list">
@@ -819,10 +831,21 @@ function addMed(){
   el.querySelector('#m-repeat').addEventListener('click', ()=>{ const v = el.querySelector('#m-repeat .chip.on').dataset.v; el.querySelector('#m-days').classList.toggle('hidden', v!=='أيام_محددة'); });
   function renderTimes(n){
     const box = el.querySelector('#m-times');
+    const hrs = Array.from({length:12},(_,i)=>i+1);
+    const mins = ['00','05','10','15','20','25','30','35','40','45','50','55'];
+    const defs = [8,14,20,2];
     box.innerHTML = Array.from({length:n}, (_,i)=>{
-      const d = new Date(); d.setHours(8+i*6, 0, 0, 0);
-      const v = String(d.getHours()).padStart(2,'0')+':00';
-      return `<label>ميعاد ${i+1}</label><input type="time" class="m-time" value="${v}">`;
+      const h = defs[i] != null ? defs[i] : (8 + i*6) % 24;
+      const h12 = (h%12)||12, ap = h<12?'ص':'م';
+      const hOpts = hrs.map(x=>`<option value="${x}"${x===h12?' selected':''}>${x}</option>`).join('');
+      const mOpts = mins.map(x=>`<option value="${x}">${x}</option>`).join('');
+      return `<label>ميعاد ${i+1}</label>
+        <div class="trow row" style="gap:6px;align-items:center;margin-bottom:8px">
+          <select class="m-h" style="flex:1">${hOpts}</select>
+          <span style="font-weight:800">:</span>
+          <select class="m-min" style="flex:1">${mOpts}</select>
+          <select class="m-ap" style="flex:1"><option value="ص"${ap==='ص'?' selected':''}>ص</option><option value="م"${ap==='م'?' selected':''}>م</option></select>
+        </div>`;
     }).join('');
   }
   renderTimes(1);
@@ -834,7 +857,8 @@ async function saveMed(){
   if(!name){ toast('اكتب اسم الدوا'); return }
   const type = el.querySelector('#m-type .chip.on').dataset.v;
   const amount = +el.querySelector('#m-amount .chip.on').dataset.v;
-  const times = [...el.querySelectorAll('.m-time')].map(i=>i.value).filter(Boolean);
+  const times = [...el.querySelectorAll('#m-times .trow')].map(r=> to24(
+    r.querySelector('.m-h').value, r.querySelector('.m-min').value, r.querySelector('.m-ap').value)).filter(Boolean);
   if(!times.length){ toast('حدد ميعاد واحد على الأقل'); return }
   const repeat = el.querySelector('#m-repeat .chip.on').dataset.v;
   const days = [...el.querySelectorAll('#m-days-list .chip.on')].map(b=>+b.dataset.v);
