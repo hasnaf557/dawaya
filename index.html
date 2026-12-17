@@ -365,6 +365,11 @@ function afterRender(){
   if(S.role==='patient') checkDueOverlay();
   if(!history.state){ try{ history.pushState({tab:S.tab}, ''); }catch(e){} }
   startTimers(); scheduleNextAlarm();
+  const tl = document.querySelector('#tone-list');
+  if(tl && !tl.dataset.wired){
+    tl.dataset.wired = '1';
+    tl.onclick = e => { const b = e.target.closest('.chip'); if(!b) return; setTone(b.dataset.tone); };
+  }
   const fd = document.querySelector('#f-details');
   if(fd && !fd.dataset.wired){
     fd.dataset.wired = '1';
@@ -435,9 +440,12 @@ function viewMeds(){
           <div class="small">${m['نمط_التكرار']==='أيام_محددة'?'أيام محددة':'كل يوم'} • ${stopped?'موقوف — مش هيوصلك تنبيه منه':'شغال'}</div>
           ${m['حالة_الموافقة']==='بانتظار_موافقة_المريض'?`<div class="warn">دوا مضاف من فرد العيلة ومستني موافقتك.<div style="margin-top:8px"><button class="primary" onclick="approveMed('${m['المعرف']}')">أوافق</button></div></div>`:''}
         </div>
-        ${stopped
-          ? `<button class="primary" onclick="resumeMed('${m['المعرف']}')">تشغيل</button>`
-          : `<button class="danger" onclick="stopMed('${m['المعرف']}')">إيقاف</button>`}
+        <div style="display:flex;flex-direction:column;gap:8px;min-width:96px">
+          ${stopped
+            ? `<button class="primary" onclick="resumeMed('${m['المعرف']}')">تشغيل</button>`
+            : `<button class="danger" onclick="stopMed('${m['المعرف']}')">إيقاف</button>`}
+          <button class="ghost" style="color:#b91c1c;border-color:#fecaca" onclick="askDeleteMed('${m['المعرف']}','${esc(m['اسم_الدوا']).replace(/'/g,'')}')">حذف</button>
+        </div>
       </div>
       ${m['ملاحظة_عامة']?`<div class="small" style="margin-top:6px">ملاحظة: ${esc(m['ملاحظة_عامة'])}</div>`:''}
     </div>`}).join('') : `<div class="card center"><p>مفيش أدوية. اضغط «إضافة دوا».</p></div>`}
@@ -544,6 +552,14 @@ function viewSettings(){
         <button class="ghost grow" onclick="resumeReminders()">إلغاء الإيقاف</button>
       </div>
     </div>`:''}
+    <div class="card">
+      <h3 style="margin-top:0">نغمة التنبيه</h3>
+      <p class="small">بتشتغل لما البرنامج يكون مفتوح. صوت إشعار النظام (والبرنامج مقفول) مش بيتحكم فيه من الموقع.</p>
+      <div class="chips" id="tone-list">
+        ${TONES.map(([v,label])=>`<button class="chip ${((S.settings&&S.settings['نغمة_التنبيه'])||'نبض_هادي')===v?'on':''}" data-tone="${v}">${label}</button>`).join('')}
+      </div>
+      <button class="ghost" style="margin-top:10px" onclick="playTone((S.settings&&S.settings['نغمة_التنبيه'])||'نبض_هادي',3)">جرّب النغمة</button>
+    </div>
     <div class="card">
       <h3 style="margin-top:0">تنبيهات الموبايل (Web Push)</h3>
       <p class="small">تشغيل التنبيهات هنا بيخلي الموبايل ينبهك حتى لو البرنامج مقفول.</p>
@@ -662,6 +678,29 @@ async function stopMed(id){
     toast('اتوقف الدوا — مش هيوصلك تنبيه منه'); await refreshData(true);
   }catch(e){ toast(e.message) }
 }
+function askDeleteMed(id, name){
+  const el = document.createElement('div');
+  el.className = 'overlay';
+  el.style.background = 'rgba(15,23,42,.65)';
+  el.innerHTML = `<div class="card" style="max-width:440px;width:100%;text-align:right">
+    <h2 style="margin-top:0">تحذف «${name}»؟</h2>
+    <p>هيتشال من قايمة أدويتك، وهتتمسح <strong>جرعاته القادمة</strong> والإشعارات المرتبطة بيها من السيرفر.</p>
+    <p class="small">الجرعات اللي اتسجلت قبل كده هتفضل في السجل، والحذف مش سهل الرجوع فيه.</p>
+    <div class="row" style="margin-top:16px">
+      <button class="ghost grow" onclick="this.closest('.overlay').remove()">إلغاء</button>
+      <button class="danger grow" style="background:#dc2626;color:#fff;font-weight:800" onclick="doDeleteMed('${id}')">أيوه، احذف</button>
+    </div>
+  </div>`;
+  document.body.appendChild(el);
+}
+async function doDeleteMed(id){
+  try{
+    const r = await RPC('حذف_دوا', {دوا: id});
+    document.querySelectorAll('.overlay').forEach(o=>o.remove());
+    toast('اتحذف الدوا' + (r && r['جرعات_اتحذفت'] ? ' وجرعاته القادمة' : ''));
+    await refreshData(true);
+  }catch(e){ toast(e.message, 4500) }
+}
 async function resumeMed(id){
   try{
     await authed(`/rest/v1/${encodeURIComponent('الأدوية')}?${encodeURIComponent('"المعرف"')}=eq.${id}`,
@@ -673,6 +712,15 @@ async function toggleShare(){
   const cur = !!(S.settings && S.settings['الموافقة_على_إبلاغ_الأهل']);
   try{ S.settings = await RPC('الموافقة_على_إبلاغ_الأهل', {موافق: !cur}); render(); }
   catch(e){ toast(e.message) }
+}
+async function setTone(name){
+  try{
+    await authed(`/rest/v1/${encodeURIComponent('إعدادات_المريض')}?${encodeURIComponent('"المعرف"')}=eq.${S.settings['المعرف']}`,
+      {method:'PATCH', body: JSON.stringify({'نغمة_التنبيه': name})});
+    S.settings['نغمة_التنبيه'] = name;
+    playTone(name, 2);
+    render(); toast('اتحفظت النغمة');
+  }catch(e){ toast(e.message) }
 }
 async function saveDurations(){
   try{
@@ -804,6 +852,43 @@ async function saveMed(){
   }catch(e){ toast(e.message, 4000) }
 }
 
+/* ================== النغمات ================== */
+let AC = null;
+function audioCtx(){
+  if(!AC){ try{ AC = new (window.AudioContext||window.webkitAudioContext)(); }catch(e){ return null; } }
+  if(AC && AC.state === 'suspended'){ AC.resume().catch(()=>{}); }
+  return AC;
+}
+['click','touchstart','keydown'].forEach(ev=>document.addEventListener(ev, ()=>{ audioCtx(); }, {once:true, passive:true}));
+function beep(freq, dur, type, t0, gainv){
+  const c = audioCtx(); if(!c) return;
+  const o = c.createOscillator(), g = c.createGain();
+  o.type = type||'sine'; o.frequency.value = freq;
+  o.connect(g); g.connect(c.destination);
+  const t = c.currentTime + (t0||0);
+  g.gain.setValueAtTime(0, t);
+  g.gain.linearRampToValueAtTime(gainv==null?0.25:gainv, t+0.02);
+  g.gain.exponentialRampToValueAtTime(0.001, t+dur);
+  o.start(t); o.stop(t+dur+0.05);
+}
+function playTone(name, seconds){
+  const total = (seconds||8)*1000;
+  const end = Date.now() + total;
+  const patterns = {
+    'نبض_هادي': ()=> beep(660, .35, 'sine', 0, .28),
+    'جرس': ()=>{ beep(880,.25,'triangle',0,.3); beep(1320,.25,'triangle',.3,.22); },
+    'إنذار': ()=>{ beep(700,.18,'sawtooth',0,.22); beep(420,.18,'sawtooth',.22,.22); },
+    'دقة_سريعة': ()=>{ [0,.18,.36].forEach(t=>beep(1000,.12,'square',t,.2)); },
+    'صامت': ()=>{}
+  };
+  const pat = patterns[name] || patterns['نبض_هادي'];
+  pat();
+  const iv = setInterval(()=>{ if(Date.now() >= end){ clearInterval(iv); return; } pat(); }, name==='دقة_سريعة'?900:1300);
+  setTimeout(()=>clearInterval(iv), total + 200);
+  return iv;
+}
+const TONES = [['نبض_هادي','نبض هادي'],['جرس','جرس'],['إنذار','إنذار'],['دقة_سريعة','دقة سريعة'],['صامت','صامت (اهتزاز بس)']];
+
 /* ================== شاشة التنبيه ================== */
 let overlayShown = null;
 function checkDueOverlay(){
@@ -819,12 +904,7 @@ function checkDueOverlay(){
     <button class="confirm" onclick="overlayConfirm('${due['المعرف']}')">خدت الدوا</button>
     <button class="later" onclick="overlayLater('${due['المعرف']}')">مش دلوقتي — تأجيل ${S.settings?S.settings['مدة_التأجيل_بالدقايق']:15} دقيقة</button>`;
   document.body.appendChild(el);
-  try{
-    const ctx = new (window.AudioContext||window.webkitAudioContext)();
-    const o = ctx.createOscillator(), g = ctx.createGain();
-    o.connect(g); g.connect(ctx.destination); o.frequency.value = 880; g.gain.value = .25;
-    o.start(); setTimeout(()=>{ try{o.stop();ctx.close()}catch(e){} }, 6000);
-  }catch(e){}
+  try{ playTone((S.settings && S.settings['نغمة_التنبيه']) || 'نبض_هادي', 10); }catch(e){}
   if(navigator.vibrate) navigator.vibrate([400,200,400,200,400]);
 }
 async function overlayConfirm(id){
