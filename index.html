@@ -90,6 +90,8 @@ label{display:block;font-weight:700;margin:12px 0 6px}
 .list-item{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);gap:10px}
 .notif{padding:12px;border-radius:14px;background:var(--soft);margin:8px 0}
 .notif.unread{background:#fff;border:2px solid var(--teal2)}
+.stopped{opacity:.62}
+.stopped .med-name{text-decoration:line-through;text-decoration-color:#9ca3af}
 .warn{background:#fff7ed;border:2px solid #fdba74;color:#7c2d12;padding:12px;border-radius:14px;margin:10px 0;font-size:17px}
 </style>
 </head>
@@ -373,7 +375,9 @@ function afterRender(){
 /* ================== شاشات المريض ================== */
 function todayDoses(){
   const t = todayCairo();
+  const stopped = new Set((S.meds||[]).filter(m=>m['حالة_الدوا']!=='نشط').map(m=>m['المعرف']));
   return (S.doses||[]).filter(d => {
+    if(stopped.has(d['الدوا'])) return false;
     const p = new Intl.DateTimeFormat('en-CA',{timeZone:TZ,year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(d['الميعاد_المحدد']));
     return p === t;
   });
@@ -421,18 +425,22 @@ function viewHome(){
 function viewMeds(){
   return `<div class="wrap">
     <div class="row between"><h1 style="margin:8px 0">أدويتي</h1><button class="primary" onclick="addMed()">+ إضافة دوا</button></div>
-    ${(S.meds||[]).length? (S.meds||[]).map(m=>`<div class="card">
+    ${(S.meds||[]).length? (S.meds||[]).map(m=>{
+      const stopped = m['حالة_الدوا'] !== 'نشط';
+      return `<div class="card ${stopped?'stopped':''}">
       <div class="row between">
         <div>
-          <div style="font-weight:800;font-size:20px">${esc(m['اسم_الدوا'])}</div>
+          <div class="med-name" style="font-weight:800;font-size:20px">${esc(m['اسم_الدوا'])}</div>
           <div class="small">${esc(String(m['كمية_الجرعة']))} ${esc(m['نوع_الجرعة'])} — ${(m['مواعيد_الجرعات']||[]).join(' ، ')}</div>
-          <div class="small">${m['نمط_التكرار']==='أيام_محددة'?'أيام محددة':'كل يوم'} • ${m['حالة_الدوا']}</div>
+          <div class="small">${m['نمط_التكرار']==='أيام_محددة'?'أيام محددة':'كل يوم'} • ${stopped?'موقوف — مش هيوصلك تنبيه منه':'شغال'}</div>
           ${m['حالة_الموافقة']==='بانتظار_موافقة_المريض'?`<div class="warn">دوا مضاف من فرد العيلة ومستني موافقتك.<div style="margin-top:8px"><button class="primary" onclick="approveMed('${m['المعرف']}')">أوافق</button></div></div>`:''}
         </div>
-        <button class="danger" onclick="stopMed('${m['المعرف']}')">إيقاف</button>
+        ${stopped
+          ? `<button class="primary" onclick="resumeMed('${m['المعرف']}')">تشغيل</button>`
+          : `<button class="danger" onclick="stopMed('${m['المعرف']}')">إيقاف</button>`}
       </div>
       ${m['ملاحظة_عامة']?`<div class="small" style="margin-top:6px">ملاحظة: ${esc(m['ملاحظة_عامة'])}</div>`:''}
-    </div>`).join('') : `<div class="card center"><p>مفيش أدوية. اضغط «إضافة دوا».</p></div>`}
+    </div>`}).join('') : `<div class="card center"><p>مفيش أدوية. اضغط «إضافة دوا».</p></div>`}
   </div>`;
 }
 
@@ -647,11 +655,18 @@ async function approveMed(id){
   }catch(e){ toast(e.message) }
 }
 async function stopMed(id){
-  if(!confirm('تأكيد إيقاف الدوا؟ الجرعات القديمة مش هتتمسح.')) return;
+  if(!confirm('تأكيد إيقاف الدوا؟ مش هيوصلك أي تنبيه منه، والجرعات القديمة مش هتتمسح.')) return;
   try{
     await authed(`/rest/v1/${encodeURIComponent('الأدوية')}?${encodeURIComponent('"المعرف"')}=eq.${id}`,
       {method:'PATCH', body: JSON.stringify({'حالة_الدوا':'موقوف'})});
-    toast('تم إيقاف الدوا'); await refreshData();
+    toast('اتوقف الدوا — مش هيوصلك تنبيه منه'); await refreshData(true);
+  }catch(e){ toast(e.message) }
+}
+async function resumeMed(id){
+  try{
+    await authed(`/rest/v1/${encodeURIComponent('الأدوية')}?${encodeURIComponent('"المعرف"')}=eq.${id}`,
+      {method:'PATCH', body: JSON.stringify({'حالة_الدوا':'نشط'})});
+    toast('رجع الدوا شغال — التنبيهات رجعت'); await refreshData(true);
   }catch(e){ toast(e.message) }
 }
 async function toggleShare(){
