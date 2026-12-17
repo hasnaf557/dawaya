@@ -90,8 +90,9 @@ label{display:block;font-weight:700;margin:12px 0 6px}
 .list-item{display:flex;justify-content:space-between;align-items:center;padding:12px 0;border-bottom:1px solid var(--line);gap:10px}
 .notif{padding:12px;border-radius:14px;background:var(--soft);margin:8px 0}
 .notif.unread{background:#fff;border:2px solid var(--teal2)}
-.stopped{opacity:.62}
-.stopped .med-name{text-decoration:line-through;text-decoration-color:#9ca3af}
+.stopped{background:#f8fafc}
+.stopped .med-name{text-decoration:line-through;text-decoration-color:#9ca3af;opacity:.7}
+.stopped .small{opacity:.75}
 .warn{background:#fff7ed;border:2px solid #fdba74;color:#7c2d12;padding:12px;border-radius:14px;margin:10px 0;font-size:17px}
 </style>
 </head>
@@ -682,7 +683,7 @@ function askDeleteMed(id, name){
   const el = document.createElement('div');
   el.className = 'overlay';
   el.style.background = 'rgba(15,23,42,.65)';
-  el.innerHTML = `<div class="card" style="max-width:440px;width:100%;text-align:right">
+  el.innerHTML = `<div class="card" style="max-width:440px;width:100%;text-align:right;color:#12211f;background:#fff">
     <h2 style="margin-top:0">تحذف «${name}»؟</h2>
     <p>هيتشال من قايمة أدويتك، وهتتمسح <strong>جرعاته القادمة</strong> والإشعارات المرتبطة بيها من السيرفر.</p>
     <p class="small">الجرعات اللي اتسجلت قبل كده هتفضل في السجل، والحذف مش سهل الرجوع فيه.</p>
