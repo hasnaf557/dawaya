@@ -185,14 +185,18 @@ function splash(){
 }
 
 async function loadProfile(){
-  const uid = S.session.user.id;
-  const p = await authed(`/rest/v1/${encodeURIComponent('المستخدمين')}?select=*&${encodeURIComponent('"المعرف"')}=eq.${uid}`);
-  S.profile = (p && p[0]) || null;
+  const d = await RPC('لوحة_البداية');
+  S.profile = d['الملف'] || null;
   if(!S.profile) throw new Error('ملف المستخدم مش موجود');
+  S.settings = d['الإعدادات'] || null;
+  S.doses = d['الجرعات'] || [];
+  S.notifs = d['الإشعارات'] || [];
+  S.relations = d['العلاقات'] || [];
+  S.meds = d['الأدوية'] || [];
+  S.patients = d['المرضى'] || [];
   const types = S.profile['أنواع_الحساب'] || [];
   S.role = types.includes('مريض') ? 'patient' : (types.includes('فرد_عيلة') ? 'family' : (types.includes('دكتور') ? 'doctor' : 'patient'));
-  if(S.role === 'patient'){ S.settings = await RPC('إعداداتي'); }
-  if(S.role === 'family'){ S.patients = await RPC('مرضى_العيلة'); }
+  S.lastFetch = Date.now();
 }
 
 /* ================== شاشات الدخول ================== */
@@ -342,17 +346,11 @@ window.addEventListener('popstate', () => {
 async function refreshData(force){
   if(!force && Date.now() - (S.lastFetch||0) < 15000) return;
   try{
-    const tasks = [];
-    if(S.role==='patient'){
-      tasks.push(authed(`/rest/v1/${encodeURIComponent('جرعاتي')}?select=*`).then(d=>{S.doses=d||[]}));
-      tasks.push(authed(`/rest/v1/${encodeURIComponent('الأدوية')}?select=*&${encodeURIComponent('"تاريخ_الحذف"')}=is.null&order=${encodeURIComponent('"تاريخ_الإنشاء"')}.desc`).then(d=>{S.meds=d||[]}));
-      tasks.push(authed(`/rest/v1/${encodeURIComponent('العلاقات_بين_المريض_والعيلة')}?select=*&order=${encodeURIComponent('"ترتيب_الأولوية"')}.asc`).then(d=>{S.relations=d||[]}));
-    }
-    if(S.role==='family'){
-      tasks.push(RPC('مرضى_العيلة').then(d=>{S.patients=d||[]}));
-    }
-    tasks.push(authed(`/rest/v1/${encodeURIComponent('الإشعارات')}?select=*&order=${encodeURIComponent('"وقت_الإنشاء"')}.desc&limit=40`).then(d=>{S.notifs=d||[]}));
-    await Promise.all(tasks);
+    const d = await RPC('لوحة_البداية');
+    if(d['الملف']) S.profile = d['الملف'];
+    if(d['الإعدادات']) S.settings = d['الإعدادات'];
+    S.doses = d['الجرعات'] || []; S.notifs = d['الإشعارات'] || [];
+    S.relations = d['العلاقات'] || []; S.meds = d['الأدوية'] || []; S.patients = d['المرضى'] || [];
     S.lastFetch = Date.now();
     render();
   }catch(e){ /* صامت */ }
