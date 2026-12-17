@@ -6,6 +6,7 @@
 <meta name="theme-color" content="#0f766e">
 <title>دوايا</title>
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://tfkmnxeposnjfpkxulrr.supabase.co" crossorigin>
 <link rel="icon" href="icon-192.png">
 <style>
 :root{
@@ -156,14 +157,17 @@ const RPC = (name, body={}) => authed('/rest/v1/rpc/' + encodeURIComponent(name)
 /* ================== الإقلاع ================== */
 window.addEventListener('load', async () => {
   splash();
-  setTimeout(async () => {
-    S.session = LS.read();
+  S.session = LS.read();
+  const ready = (async () => {
     if(S.session && S.session.access_token){
-      try{ await loadProfile(); render(); return; }catch(e){ /* الجلسة بايظة */ }
+      try{ await loadProfile(); return true; }catch(e){ return false; }
     }
-    S.session = null; LS.clear();
-    renderAuth();
-  }, 2000);
+    return false;
+  })();
+  const [ok] = await Promise.all([ready, new Promise(r=>setTimeout(r,2000))]);
+  if(ok){ render(); return; }
+  S.session = null; LS.clear();
+  renderAuth();
 });
 
 function splash(){
@@ -322,24 +326,43 @@ function render(){
   afterRender();
 }
 
-function go(tab){ S.tab = tab; render(); if(tab==='notifs'||tab==='log'||tab==='home') refreshData(); }
+let navStack = [];
+function go(tab){
+  if(S.tab !== tab){ navStack.push(S.tab); try{ history.pushState({tab}, ''); }catch(e){} }
+  S.tab = tab; render(); refreshData();
+}
+window.addEventListener('popstate', () => {
+  if(!S.profile) return;
+  const prev = navStack.pop();
+  S.tab = prev || (S.role === 'family' ? 'patients' : 'home');
+  render();
+  try{ history.pushState({tab:S.tab}, ''); }catch(e){}
+});
 
-async function refreshData(){
+async function refreshData(force){
+  if(!force && Date.now() - (S.lastFetch||0) < 15000) return;
   try{
+    const tasks = [];
     if(S.role==='patient'){
-      const today = todayCairo();
-      S.doses = await authed(`/rest/v1/${encodeURIComponent('جرعاتي')}?select=*&order=${encodeURIComponent('"الميعاد_المحدد"')}.asc`);
-      S.meds = await authed(`/rest/v1/${encodeURIComponent('الأدوية')}?select=*&${encodeURIComponent('"تاريخ_الحذف"')}=is.null&order=${encodeURIComponent('"تاريخ_الإنشاء"')}.desc`);
-      S.relations = await authed(`/rest/v1/${encodeURIComponent('العلاقات_بين_المريض_والعيلة')}?select=*&order=${encodeURIComponent('"ترتيب_الأولوية"')}.asc`);
+      tasks.push(authed(`/rest/v1/${encodeURIComponent('جرعاتي')}?select=*`).then(d=>{S.doses=d||[]}));
+      tasks.push(authed(`/rest/v1/${encodeURIComponent('الأدوية')}?select=*&${encodeURIComponent('"تاريخ_الحذف"')}=is.null&order=${encodeURIComponent('"تاريخ_الإنشاء"')}.desc`).then(d=>{S.meds=d||[]}));
+      tasks.push(authed(`/rest/v1/${encodeURIComponent('العلاقات_بين_المريض_والعيلة')}?select=*&order=${encodeURIComponent('"ترتيب_الأولوية"')}.asc`).then(d=>{S.relations=d||[]}));
     }
-    S.notifs = await authed(`/rest/v1/${encodeURIComponent('الإشعارات')}?select=*&order=${encodeURIComponent('"وقت_الإنشاء"')}.desc&limit=50`);
-    if(S.tab==='notifs' || S.tab==='home' || S.tab==='log' || S.tab==='patients') render();
+    if(S.role==='family'){
+      tasks.push(RPC('مرضى_العيلة').then(d=>{S.patients=d||[]}));
+    }
+    tasks.push(authed(`/rest/v1/${encodeURIComponent('الإشعارات')}?select=*&order=${encodeURIComponent('"وقت_الإنشاء"')}.desc&limit=40`).then(d=>{S.notifs=d||[]}));
+    await Promise.all(tasks);
+    S.lastFetch = Date.now();
+    render();
   }catch(e){ /* صامت */ }
 }
 function unreadCount(){ return (S.notifs||[]).filter(n=>!n['مقروء']).length; }
 
 function afterRender(){
   if(S.role==='patient') checkDueOverlay();
+  if(!history.state){ try{ history.pushState({tab:S.tab}, ''); }catch(e){} }
+  startTimers(); scheduleNextAlarm();
   const fd = document.querySelector('#f-details');
   if(fd && !fd.dataset.wired){
     fd.dataset.wired = '1';
@@ -833,6 +856,33 @@ async function linkTelegram(){
     const link = `https://t.me/${BOT_USERNAME}?start=${code}`;
     out.innerHTML = `افتح اللينك ده من تيليجرام: <a href="${link}" target="_blank">${esc(link)}</a><div class="small">الكود: ${esc(code)}</div>`;
   }catch(e){ out.textContent = e.message }
+}
+
+/* ================== مؤقتات ================== */
+let tickTimer = null, refreshTimer = null, alarmTimer = null, timersStarted = false;
+function startTimers(){
+  if(timersStarted) return; timersStarted = true;
+  tickTimer = setInterval(async () => {
+    if(S.role!=='patient' || !S.profile) return;
+    const now = new Date();
+    const due = todayDoses().find(d => ['مستحقة','قادمة'].includes(d['الحالة']) && new Date(d['الميعاد_المحدد']) <= now);
+    if(due){ await refreshData(true); checkDueOverlay(); scheduleNextAlarm(); }
+  }, 15000);
+  refreshTimer = setInterval(() => { if(S.profile) refreshData(false); }, 60000);
+  document.addEventListener('visibilitychange', async () => {
+    if(document.visibilityState === 'visible' && S.profile){ await refreshData(true); checkDueOverlay(); scheduleNextAlarm(); }
+  });
+}
+function scheduleNextAlarm(){
+  if(alarmTimer) clearTimeout(alarmTimer);
+  if(S.role!=='patient') return;
+  const nd = todayDoses().filter(d=>['قادمة','مستحقة'].includes(d['الحالة']))
+    .sort((a,b)=> new Date(a['الميعاد_المحدد'])-new Date(b['الميعاد_المحدد']))[0];
+  if(!nd) return;
+  const ms = new Date(nd['الميعاد_المحدد']).getTime() - Date.now();
+  if(ms > 0 && ms < 6*3600*1000){
+    alarmTimer = setTimeout(async () => { await refreshData(true); checkDueOverlay(); scheduleNextAlarm(); }, ms + 300);
+  }
 }
 
 /* ================== دعوة من لينك ================== */
