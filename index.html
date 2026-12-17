@@ -340,7 +340,11 @@ function unreadCount(){ return (S.notifs||[]).filter(n=>!n['مقروء']).length
 
 function afterRender(){
   if(S.role==='patient') checkDueOverlay();
-  const r = document.getElementById('refresh-zone');
+  const fd = document.querySelector('#f-details');
+  if(fd && !fd.dataset.wired){
+    fd.dataset.wired = '1';
+    fd.onclick = e => { const b = e.target.closest('.chip'); if(!b) return; [...fd.children].forEach(c=>c.classList.remove('on')); b.classList.add('on'); };
+  }
 }
 
 /* ================== شاشات المريض ================== */
@@ -457,7 +461,8 @@ function viewFamily(){
         </div>
         <span class="pill st-${r['حالة_العلاقة']==='مفعّلة'?'تم':'مؤجلة'}">${r['حالة_العلاقة']}</span>
       </div>
-      <div class="small" style="margin-top:6px">هيشوف: ${(r['الصلاحيات_المسموحة']||[]).join(' ، ')||'الحالة بس'}</div>
+      <div class="small" style="margin-top:6px">هيشوف: ${(r['الصلاحيات_المسموحة']||[]).join(' ، ')||'الحالة بس'} • الرسالة: ${esc(r['تفاصيل_الرسالة']||'عامة')}</div>
+      ${r['حالة_العلاقة']==='مفعّلة'?`<div class="small">محتاج الشخص ده يفتح بوت تيليجرام ويضغط Start الأول، وإلا الرسايل مش هتوصله.</div>`:''}
       ${r['حالة_العلاقة']==='معلّقة' && r['فرد_العيلة']?`<div class="row" style="margin-top:10px"><button class="primary" onclick="approveRel('${r['المعرف']}',true)">أوافق على المتابعة</button><button class="danger" onclick="approveRel('${r['المعرف']}',false)">أرفض</button></div>`:`<div class="row" style="margin-top:10px"><button class="ghost" onclick="pauseRel('${r['المعرف']}')">${r['قناة_الإشعارات_مفعّلة']?'كتم':'تشغيل'}</button></div>`}
     </div>`).join('') : '<div class="card center"><p class="small">لسه مفيش حد متابع. أضف شخص.</p></div>'}
     <div class="card">
@@ -473,6 +478,12 @@ function viewFamily(){
         <button class="chip on" data-p="الميعاد">الميعاد</button>
         <button class="chip on" data-p="الحالة">الحالة</button>
       </div>
+      <label>تفاصيل الرسالة اللي تتبعتله</label>
+      <div class="chips" id="f-details">
+        <button class="chip on" data-d="عامة">عامة (معاد دوا بس)</button>
+        <button class="chip" data-d="تفصيلية">تفصيلية (اسم الدوا والميعاد)</button>
+      </div>
+      <p class="small">الافتراضي «عامة»: رسالة من غير اسم الدوا ولا تفاصيل الالتزام. التفصيلية بموافقتك انت بس.</p>
       <p class="small">ملاحظات الدكتور الخاصة مش بتظهر لأي فرد عيلة أبداً.</p>
       <button class="primary" style="width:100%;margin-top:10px" onclick="addInvite()">إنشاء دعوة</button>
       <div id="invite-out"></div>
@@ -653,7 +664,8 @@ async function addInvite(){
     const rel = document.getElementById('f-rel').value;
     const delay = +document.getElementById('f-delay').value;
     const perms = [...document.querySelectorAll('#f-perm .chip.on')].map(b=>b.dataset.p);
-    const code = await RPC('إضافة_دعوة_عيلة', {اسم:name, بريد:email, صلة:rel, 'تأخير':delay, 'صلاحيات':perms});
+    const det = (document.querySelector('#f-details .chip.on')||{dataset:{d:'عامة'}}).dataset.d;
+    const code = await RPC('إضافة_دعوة_عيلة', {اسم:name, بريد:email, صلة:rel, 'تأخير':delay, 'صلاحيات':perms, 'تفاصيل':det});
     const link = location.origin + location.pathname + '#invite=' + code;
     document.getElementById('invite-out').innerHTML = `<div class="warn">
       <div>ابعت اللينك ده للشخص (${esc(email)}):</div>
