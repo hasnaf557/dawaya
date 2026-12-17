@@ -583,6 +583,11 @@ function viewSettings(){
       <p class="small">تشغيل التنبيهات هنا بيخلي الموبايل ينبهك حتى لو البرنامج مقفول.</p>
       <button class="primary" style="width:100%" onclick="enablePush()">تشغيل إشعارات الموبايل</button>
       <div id="push-out" class="small" style="margin-top:8px"></div>
+      <div class="row" style="margin-top:10px;gap:8px">
+        <button class="ghost" style="flex:1" onclick="diagPush()">تشخيص الإشعارات</button>
+        <button class="ghost" style="flex:1" onclick="localTest()">إشعار محلي دلوقتي</button>
+      </div>
+      <div id="push-diag" class="small" style="margin-top:8px;line-height:1.8"></div>
     </div>
     <div class="card">
       <h3 style="margin-top:0">ربط تيليجرام</h3>
@@ -1028,6 +1033,54 @@ async function pushStatus(){
       + '<div style="margin-top:4px;color:#888">تشخيص: الإذن=' + esc(perm) + '، اشتراكات على السيرفر=' + esc(String((st&&st['عدد'])||0)) + '</div>';
   }catch(e){
     out.textContent = 'مش قادر أعرف حالة الإشعارات: ' + (e && e.message ? e.message : e);
+  }
+}
+function pushLogLine(){
+  return caches.open('dawaya-push-log')
+    .then(function(c){ return c.match('/push-last'); })
+    .then(function(r){ return r ? r.json() : null; })
+    .catch(function(){ return null; });
+}
+async function diagPush(){
+  const box = document.getElementById('push-diag');
+  if(!box) return;
+  box.textContent = 'بجمع البيانات...';
+  const out = [];
+  try{
+    out.push('الإذن: ' + ((typeof Notification!=='undefined')?Notification.permission:'مش مدعوم'));
+    out.push('PushManager: ' + (('PushManager' in window) ? 'موجود' : 'مش موجود'));
+    let reg = null;
+    try{ reg = await navigator.serviceWorker.getRegistration(); }catch(e){}
+    out.push('Service Worker: ' + (reg ? ('مسجل — ' + (reg.active ? 'شغال' : 'مش شغال')) : 'مش مسجل'));
+    let sub = null;
+    if(reg){ try{ sub = await reg.pushManager.getSubscription(); }catch(e){} }
+    out.push('اشتراك المتصفح: ' + (sub ? ('موجود — …' + sub.endpoint.slice(-12)) : 'مش موجود'));
+    const pl = await pushLogLine();
+    out.push('آخر دفعة وصلت للسيرفيس وركر: ' + (pl ? (new Date(pl.at).toLocaleString('ar-EG') + ' — ' + (pl.title||'')) : 'مفيش ولا واحد'));
+    const st = await RPC('حالة_اشتراك_الدفع');
+    out.push('اشتراكات على السيرفر: ' + ((st&&st['عدد'])||0) + ' (مفعّل: ' + ((st&&st['مفعّل'])||0) + ')');
+    const last = await authed('/rest/v1/' + encodeURIComponent('الإشعارات') + '?select=' + encodeURIComponent('"العنوان","نتيجة_الدفع","وقت_الدفع"') + '&' + encodeURIComponent('"المستلم"') + '=eq.' + S.profile['المعرف'] + '&order=' + encodeURIComponent('"وقت_الإنشاء"') + '.desc&limit=3');
+    if(Array.isArray(last) && last.length){
+      out.push('آخر إرسال من السيرفر:');
+      last.forEach(function(n){ out.push('• ' + (n['العنوان']||'') + ' — ' + (n['نتيجة_الدفع']||'لسه') + ' — ' + (n['وقت_الدفع'] ? new Date(n['وقت_الدفع']).toLocaleTimeString('ar-EG') : '')); });
+    } else {
+      out.push('آخر إرسال من السيرفر: مفيش');
+    }
+  }catch(e){
+    out.push('خطأ في التشخيص: ' + (e && e.message ? e.message : e));
+  }
+  box.innerHTML = out.map(function(l){ return '<div>' + esc(l) + '</div>'; }).join('');
+}
+async function localTest(){
+  const box = document.getElementById('push-diag');
+  try{
+    const reg = await navigator.serviceWorker.getRegistration();
+    if(!reg) throw new Error('السيرفيس وركر مش مسجل');
+    if(Notification.permission !== 'granted') throw new Error('الإذن مش مفتوح');
+    await reg.showNotification('إشعار محلي (بدون سيرفر)', {body:'لو ده ظهر يبقى العرض على الموبايل شغال', icon:'icon-192.png', dir:'rtl', lang:'ar'});
+    if(box) box.innerHTML = '<div style="color:#0f766e;font-weight:700">اتبعت إشعار محلي — شوف الشريط</div>';
+  }catch(e){
+    if(box) box.innerHTML = '<div style="color:#b91c1c;font-weight:700">فشل: ' + esc((e&&e.message)||String(e)) + '</div>';
   }
 }
 let pushBusy = false;
