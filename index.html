@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-<!-- build: push-status-2026-12-17T22:49 -->
+<!-- build: push-autosub-2026-12-17T23:22 -->
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f766e">
@@ -1007,18 +1007,27 @@ function b64ToU8(b64){
   for(let i=0;i<raw.length;i++) arr[i] = raw.charCodeAt(i);
   return arr;
 }
+let autoPushTried = false;
 async function pushStatus(){
   const out = document.getElementById('push-out');
   if(!out) return;
   try{
     const st = await RPC('حالة_اشتراك_الدفع');
+    const perm = (typeof Notification !== 'undefined') ? Notification.permission : 'unsupported';
     if(st && st['مفعّل'] > 0){
       out.innerHTML = '<span style="color:#0f766e;font-weight:700">الإشعارات مفعّلة ✓</span> — مسجّلة على السيرفر (' + st['عدد'] + ')';
-    } else {
-      out.innerHTML = '<span style="color:#b45309;font-weight:700">الإشعارات مش مفعّلة</span> — اضغط الزرار فوق ووافق على الإشعارات';
+      return;
     }
+    if(perm === 'granted' && !autoPushTried){
+      autoPushTried = true;
+      out.textContent = 'الإذن مفتوح — بسجل الاشتراك...';
+      await enablePush();
+      return;
+    }
+    out.innerHTML = '<span style="color:#b45309;font-weight:700">الإشعارات مش مفعّلة</span> — اضغط «تشغيل إشعارات الموبايل» فوق'
+      + '<div style="margin-top:4px;color:#888">تشخيص: الإذن=' + esc(perm) + '، اشتراكات على السيرفر=' + esc(String((st&&st['عدد'])||0)) + '</div>';
   }catch(e){
-    out.textContent = 'مش قادر أعرف حالة الإشعارات: ' + e.message;
+    out.textContent = 'مش قادر أعرف حالة الإشعارات: ' + (e && e.message ? e.message : e);
   }
 }
 async function enablePush(){
@@ -1038,7 +1047,14 @@ async function enablePush(){
     say('تم تشغيل الإشعارات ✓');
     await pushStatus();
   }catch(e){
-    say('الإشعارات مش مفعّلة: ' + (e && e.message ? e.message : 'خطأ غير معروف'), true);
+    const nm = (e && e.name) ? e.name : 'Error';
+    const msg = (e && e.message) ? e.message : String(e);
+    say('الإشعارات مش مفعّلة: ' + nm + ' — ' + msg, true);
+    if(out){
+      out.innerHTML += '<div style="margin-top:4px;color:#888">تشخيص: SW=' + (navigator.serviceWorker && navigator.serviceWorker.controller ? 'متحكم' : 'مش متحكم')
+        + '، إذن=' + ((typeof Notification!=='undefined')?Notification.permission:'?')
+        + '، PushManager=' + (('PushManager' in window) ? 'موجود' : 'مش موجود') + '</div>';
+    }
   }
 }
 
